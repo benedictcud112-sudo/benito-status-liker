@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { createClient } from '@supabase/supabase-js';
 import { createRoot } from 'react-dom/client';
 import { Activity, ArrowUpRight, Bell, BookOpen, Check, ChevronRight, CircleHelp, Clock3, Contact, Gauge, Heart, LayoutDashboard, Link2, Menu, MessageCircle, MoreHorizontal, Plus, Radio, Settings2, ShieldCheck, Smartphone, Sparkles, ToggleLeft, ToggleRight, Trash2, Zap } from 'lucide-react';
 import './styles.css';
@@ -20,7 +21,27 @@ const nav = [
   { id: 'activity', label: 'Activity', icon: Activity },
   { id: 'device', label: 'Device connection', icon: Smartphone },
 ];
+
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const supabase = supabaseUrl && supabaseAnonKey ? createClient(supabaseUrl, supabaseAnonKey) : null;
+function AuthSetupScreen() {
+ return <div className="auth-shell"><div className="auth-card"><div className="brand auth-brand"><div className="brand-mark"><Heart size={19} fill="currentColor"/></div><div><strong>BENITO</strong><span>STATUS LIKER</span></div></div><div className="eyebrow">ACCOUNT SETUP</div><h1>One last connection.</h1><p className="auth-subtitle">The sign-in system is ready, but its Supabase project keys have not been configured yet.</p><div className="auth-setup-steps"><b>Complete these steps:</b><ol><li>Create a project at <a href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">Supabase Dashboard</a>.</li><li>Open <b>Project Settings → API</b> and copy the Project URL and anon/public key.</li><li>In Vercel, open this project's <b>Settings → Environment Variables</b>.</li><li>Add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> for Production, Preview and Development.</li><li>Redeploy the latest deployment.</li></ol></div><p className="auth-safe-note"><ShieldCheck size={16}/> Never add your Supabase service-role key to the browser app.</p></div></div>;
+}
+function AuthScreen({ client }) {
+ const [mode,setMode]=useState('signup'),[name,setName]=useState(''),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('');
+ const submit=async(e)=>{e.preventDefault();setBusy(true);setMessage('');setError('');try{
+  if(mode==='signup'){const {data,error}=await client.auth.signUp({email,password,options:{data:{full_name:name.trim()},emailRedirectTo:window.location.origin}});if(error)throw error;setMessage(data.session?'Your account is ready. Welcome!':'Account created. Check your email to confirm your address, then sign in.');}
+  else if(mode==='login'){const {error}=await client.auth.signInWithPassword({email,password});if(error)throw error;}
+  else {const {error}=await client.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin});if(error)throw error;setMessage('Password reset instructions have been sent if that email is registered.');}
+ }catch(err){setError(err.message||'Something went wrong. Please try again.');}finally{setBusy(false);}};
+ const heading=mode==='signup'?'Create your account':mode==='login'?'Welcome back':'Reset your password';
+ return <div className="auth-shell"><div className="auth-card"><div className="brand auth-brand"><div className="brand-mark"><Heart size={19} fill="currentColor"/></div><div><strong>BENITO</strong><span>STATUS LIKER</span></div></div><div className="eyebrow"><Sparkles size={14}/> YOUR PERSONAL WORKSPACE</div><h1>{heading}</h1><p className="auth-subtitle">{mode==='signup'?'Join BENITO STATUS LIKER and keep your preferences in your own account.':mode==='login'?'Sign in to continue to your personal dashboard.':'We’ll email you a secure password reset link.'}</p><form className="auth-form" onSubmit={submit}>{mode==='signup'&&<label>Full name<input autoComplete="name" value={name} onChange={e=>setName(e.target.value)} placeholder="Your name" required/></label>}<label>Email address<input type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" required/></label>{mode!=='reset'&&<label>Password<input type="password" autoComplete={mode==='signup'?'new-password':'current-password'} minLength={8} value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 8 characters" required/></label>}{error&&<div className="auth-error" role="alert">{error}</div>}{message&&<div className="auth-message" role="status">{message}</div>}<button className="auth-submit" disabled={busy}>{busy?'Please wait…':mode==='signup'?'Create account':mode==='login'?'Sign in':'Send reset link'} <ArrowUpRight size={16}/></button></form><div className="auth-switch">{mode==='signup'?<>Already have an account? <button onClick={()=>{setMode('login');setError('');setMessage('')}}>Sign in</button></>:mode==='login'?<>New here? <button onClick={()=>{setMode('signup');setError('');setMessage('')}}>Create an account</button></>:<button onClick={()=>{setMode('login');setError('');setMessage('')}}>Back to sign in</button>}</div>{mode==='login'&&<button className="forgot-link" onClick={()=>{setMode('reset');setError('');setMessage('')}}>Forgot password?</button>}<p className="auth-safe-note"><ShieldCheck size={16}/> Secure authentication powered by Supabase.</p></div></div>;
+}
+
 function App() {
+ const [session,setSession]=useState(null); const [authLoading,setAuthLoading]=useState(true);
+ useEffect(()=>{if(!supabase){setAuthLoading(false);return;} supabase.auth.getSession().then(({data})=>{setSession(data.session);setAuthLoading(false);}); const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,next)=>setSession(next)); return ()=>subscription.unsubscribe();},[]);
   const [page, setPage] = useState('overview');
   const [contacts, setContacts] = useState(() => JSON.parse(localStorage.getItem('bsl-contacts') || 'null') || initialContacts);
   const [rules, setRules] = useState(() => JSON.parse(localStorage.getItem('bsl-rules') || 'null') || initialRules);
@@ -40,6 +61,9 @@ function App() {
   const toggleRule = (id) => saveRules(rules.map(r => r.id === id ? {...r,enabled:!r.enabled} : r));
   const title = nav.find(n => n.id === page)?.label || 'Overview';
   const initials = (name) => name.split(' ').map(x => x[0]).slice(0,2).join('').toUpperCase();
+  if(!supabase) return <AuthSetupScreen/>;
+  if(authLoading) return <div className="auth-shell"><div className="auth-card auth-loading">Loading your secure workspace…</div></div>;
+  if(!session) return <AuthScreen client={supabase}/>;
   return <div className="app-shell">
     <aside className={menuOpen ? 'sidebar open' : 'sidebar'}>
       <div className="brand"><div className="brand-mark"><Heart size={19} fill="currentColor"/></div><div><strong>BENITO</strong><span>STATUS LIKER</span></div><button className="mobile-close" onClick={()=>setMenuOpen(false)}>×</button></div>
